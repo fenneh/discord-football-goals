@@ -35,7 +35,11 @@ from src.utils.match_utils import (
 )
 from src.utils.persistence import save_data, load_data
 from src.utils.logger import webhook_logger
-from src.utils.score_utils import normalize_team_name, normalize_player_name
+from src.utils.score_utils import (
+    normalize_team_name,
+    normalize_player_name,
+    total_goals,
+)
 
 # Persistence files (single-file shared across competitions; keys partitioned
 # either by globally-unique match id or by an explicit competition prefix).
@@ -402,7 +406,8 @@ class MatchNotificationService:
                 save_data(self.known_goals, KNOWN_GOALS_FILE)
 
                 posted_scores = load_data(POSTED_SCORES_FILE, {})
-                if self._reddit_posted_goal(goal_key, {}, posted_scores):
+                score_data = {"home_score": home_score, "away_score": away_score}
+                if self._reddit_posted_goal(goal_key, score_data, posted_scores):
                     espn_logger.info(
                         f"Reddit already covered goal, skipping pending: {goal_key}"
                     )
@@ -515,15 +520,24 @@ class MatchNotificationService:
         except ValueError:
             return False
 
+        goal_total = total_goals(
+            f"{goal_data.get('home_score', '')}-{goal_data.get('away_score', '')}"
+        )
+
         for reddit_key in posted_scores.keys():
             reddit_parts = reddit_key.rsplit("_", 2)
             if len(reddit_parts) != 3:
                 continue
 
-            reddit_teams, _, reddit_minute = reddit_parts
+            reddit_teams, reddit_score, reddit_minute = reddit_parts
 
             if reddit_teams != teams_key:
                 continue
+
+            # ESPN and Reddit minutes can drift by several minutes, so the
+            # goal count within the match is the more reliable identifier.
+            if goal_total is not None and total_goals(reddit_score) == goal_total:
+                return True
 
             try:
                 reddit_min = int(reddit_minute)

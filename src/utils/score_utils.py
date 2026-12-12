@@ -47,6 +47,14 @@ def normalize_player_name(name: str) -> str:
     return name.strip()
 
 
+def total_goals(score: str) -> Optional[int]:
+    """Sum the numbers in a score string like '2-3' or '2-[3]'."""
+    numbers = re.findall(r"\d+", score or "")
+    if len(numbers) != 2:
+        return None
+    return int(numbers[0]) + int(numbers[1])
+
+
 def normalize_team_name(team_name: str) -> str:
     """Normalize team names to handle common variations.
 
@@ -98,6 +106,7 @@ def normalize_team_name(team_name: str) -> str:
         "brentford": ["bees"],
         "fulham": ["cottagers", "ffc"],
         "everton": ["toffees", "efc"],
+        "ipswich town": ["ipswich", "itfc"],
     }
 
     # Try to match team name with known variations first

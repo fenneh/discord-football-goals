@@ -268,3 +268,8 @@ def test_nottingham_forest_normalization(input_name: str, expected: str):
     All variants must collapse to the same key so ESPN/Reddit dedup matches.
     """
     assert normalize_team_name(input_name) == expected
+
+
+@pytest.mark.parametrize("input_name", ["Ipswich", "Ipswich Town", "ITFC"])
+def test_ipswich_normalization(input_name: str):
+    assert normalize_team_name(input_name) == "ipswich town"

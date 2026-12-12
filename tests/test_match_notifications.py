@@ -60,3 +60,27 @@ async def test_kickoff_posts_once(monkeypatch):
     assert posted[0]["title"] == "KICK-OFF"
     assert "Coventry City vs Hull City" in posted[0]["description"]
     assert service.notified_events == {"123_kickoff"}
+
+
+def _service():
+    return notifications.MatchNotificationService.__new__(
+        notifications.MatchNotificationService
+    )
+
+
+def test_reddit_posted_goal_matches_on_goal_count_despite_minute_drift():
+    posted_scores = {"epl:chelsea_vs_manchester city_2-3_82": {}}
+    goal_data = {"home_score": "2", "away_score": "3"}
+
+    assert _service()._reddit_posted_goal(
+        "epl:chelsea_vs_manchester city_palmer_78", goal_data, posted_scores
+    )
+
+
+def test_reddit_posted_goal_ignores_different_goal_count():
+    posted_scores = {"epl:chelsea_vs_manchester city_2-2_75": {}}
+    goal_data = {"home_score": "2", "away_score": "3"}
+
+    assert not _service()._reddit_posted_goal(
+        "epl:chelsea_vs_manchester city_palmer_82", goal_data, posted_scores
+    )

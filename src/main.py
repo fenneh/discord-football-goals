@@ -33,6 +33,7 @@ from src.utils.score_utils import (
     extract_goal_info,
     generate_canonical_key,
     migrate_legacy_scores,
+    total_goals,
 )
 from src.utils.url_utils import get_domain_info
 from src.services.match_notification_service import match_notification_service
@@ -65,13 +66,21 @@ def check_espn_covered_goal(goal_info: dict, competition_id: str = EPL.id) -> bo
     except ValueError:
         return False
 
-    for covered_key in covered_goals:
+    goal_total = total_goals(goal_info.get("score", ""))
+
+    for covered_key, covered in covered_goals.items():
         parts = covered_key.rsplit("_", 1)
         if len(parts) != 2:
             continue
         covered_teams, covered_minute = parts
         if covered_teams != teams_key:
             continue
+        if (
+            goal_total is not None
+            and total_goals(covered.get("score", "")) == goal_total
+        ):
+            app_logger.info(f"ESPN already covered goal: {covered_key}")
+            return True
         try:
             if abs(int(covered_minute) - goal_minute) <= 2:
                 app_logger.info(f"ESPN already covered goal: {covered_key}")

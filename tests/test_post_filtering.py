@@ -80,7 +80,7 @@ def test_check_espn_covered_goal_returns_false_for_empty_goal_info():
 def test_check_espn_covered_goal_matches_within_two_minutes(monkeypatch):
     import src.main as main
 
-    covered = {"EPL:Arsenal_vs_Liverpool_11": "2026-01-01T15:00Z"}
+    covered = {"EPL:Arsenal_vs_Liverpool_11": {"score": ""}}
     monkeypatch.setattr(main, "load_data", lambda *args, **kwargs: covered)
     goal_info = {"team1": "Arsenal", "team2": "Liverpool", "minute": "10"}
     assert check_espn_covered_goal(goal_info, competition_id="EPL") is True
@@ -89,7 +89,7 @@ def test_check_espn_covered_goal_matches_within_two_minutes(monkeypatch):
 def test_check_espn_covered_goal_ignores_goals_outside_tolerance(monkeypatch):
     import src.main as main
 
-    covered = {"EPL:Arsenal_vs_Liverpool_20": "2026-01-01T15:00Z"}
+    covered = {"EPL:Arsenal_vs_Liverpool_20": {"score": ""}}
     monkeypatch.setattr(main, "load_data", lambda *args, **kwargs: covered)
     goal_info = {"team1": "Arsenal", "team2": "Liverpool", "minute": "10"}
     assert check_espn_covered_goal(goal_info, competition_id="EPL") is False
@@ -98,7 +98,7 @@ def test_check_espn_covered_goal_ignores_goals_outside_tolerance(monkeypatch):
 def test_check_espn_covered_goal_handles_stoppage_time_minute(monkeypatch):
     import src.main as main
 
-    covered = {"EPL:Arsenal_vs_Liverpool_45": "2026-01-01T15:00Z"}
+    covered = {"EPL:Arsenal_vs_Liverpool_45": {"score": ""}}
     monkeypatch.setattr(main, "load_data", lambda *args, **kwargs: covered)
     goal_info = {"team1": "Arsenal", "team2": "Liverpool", "minute": "45+2"}
     assert check_espn_covered_goal(goal_info, competition_id="EPL") is True
@@ -107,7 +107,21 @@ def test_check_espn_covered_goal_handles_stoppage_time_minute(monkeypatch):
 def test_check_espn_covered_goal_returns_false_for_different_teams(monkeypatch):
     import src.main as main
 
-    covered = {"EPL:Arsenal_vs_Liverpool_10": "2026-01-01T15:00Z"}
+    covered = {"EPL:Arsenal_vs_Liverpool_10": {"score": ""}}
     monkeypatch.setattr(main, "load_data", lambda *args, **kwargs: covered)
     goal_info = {"team1": "Chelsea", "team2": "Liverpool", "minute": "10"}
     assert check_espn_covered_goal(goal_info, competition_id="EPL") is False
+
+
+def test_check_espn_covered_goal_matches_on_goal_count_despite_minute_drift(monkeypatch):
+    import src.main as main
+
+    covered = {"EPL:chelsea_vs_manchester city_78": {"score": "2-3"}}
+    monkeypatch.setattr(main, "load_data", lambda *args, **kwargs: covered)
+    goal_info = {
+        "team1": "manchester city",
+        "team2": "chelsea",
+        "minute": "82",
+        "score": "2-[3]",
+    }
+    assert check_espn_covered_goal(goal_info, competition_id="EPL") is True
