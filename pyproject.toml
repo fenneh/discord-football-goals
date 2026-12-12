@@ -1,5 +1,5 @@
 [project]
-name = "discord-epl-goal-clips"
+name = "discord-football-goals"
 version = "1.0.0"
 description = "Discord bot for Premier League goal clips"
 requires-python = ">=3.11"

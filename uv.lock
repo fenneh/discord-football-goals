@@ -385,7 +385,7 @@ wheels = [
 ]
 
 [[package]]
-name = "discord-epl-goal-clips"
+name = "discord-football-goals"
 version = "1.0.0"
 source = { virtual = "." }
 dependencies = [

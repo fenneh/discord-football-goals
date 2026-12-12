@@ -1,4 +1,4 @@
-# discord-epl-goal-clips
+# discord-football-goals
 
 Discord bot that monitors r/soccer for Premier League goal clips and posts them to Discord with team branding. Also provides match day notifications via ESPN.
 
@@ -34,10 +34,6 @@ uv run python -m src.main
 ## Docker
 
 ```
-docker build -t epl-clips .
-docker run --env-file .env epl-clips
+docker build -t discord-football-goals .
+docker run --env-file .env discord-football-goals
 ```
-
-## Deployment
-
-Deployed via Dokku with GitHub Actions CI/CD. See `.github/workflows/deploy.yml`.

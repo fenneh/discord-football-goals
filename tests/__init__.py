@@ -1,1 +1,1 @@
-"""Test package for discord-epl-goal-clips."""
+"""Test package for discord-football-goals."""
