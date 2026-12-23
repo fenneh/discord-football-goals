@@ -48,3 +48,14 @@ def test_load_data_returns_default_on_corrupt_file(tmp_path):
 
 def test_save_data_does_not_raise_on_unwritable_path():
     save_data({"a": 1}, "/nonexistent-dir/data.pkl")
+
+
+def test_save_data_preserves_existing_file_on_pickle_error(tmp_path):
+    filename = str(tmp_path / "data.pkl")
+    save_data({"original": True}, filename)
+
+    # Lambdas cannot be pickled; atomic write must keep the previous file intact
+    save_data({"bad": lambda x: x}, filename)
+
+    assert load_data(filename) == {"original": True}
+    assert list(tmp_path.glob(".tmp_*.pkl")) == []

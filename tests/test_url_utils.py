@@ -39,3 +39,21 @@ def test_get_base_domain_returns_full_domain_when_no_match():
 
 def test_get_base_domain_falls_back_to_original_url_on_parse_error():
     assert get_base_domain(None) is None
+
+
+@pytest.mark.parametrize(
+    "url,expected_domain,expected_base",
+    [
+        ("https://cdn.streamff.one/abc.mp4", "cdn.streamff.one", "streamff"),
+        ("https://streamin.co.uk/v/abc", "streamin.co.uk", "streamin"),
+        ("https://streamable.com:443/abc", "streamable.com", "streamable"),
+        ("https://notstreamable.com/abc", "notstreamable.com", None),
+        ("https://streamable.evil.com/abc", "streamable.evil.com", None),
+        ("https://evil-streamff.com/v/abc", "evil-streamff.com", None),
+    ],
+)
+def test_get_domain_info_enforces_domain_boundaries(url, expected_domain, expected_base):
+    assert get_domain_info(url) == {
+        "full_domain": expected_domain,
+        "matched_base": expected_base,
+    }

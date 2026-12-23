@@ -273,3 +273,49 @@ def test_nottingham_forest_normalization(input_name: str, expected: str):
 @pytest.mark.parametrize("input_name", ["Ipswich", "Ipswich Town", "ITFC"])
 def test_ipswich_normalization(input_name: str):
     assert normalize_team_name(input_name) == "ipswich town"
+
+
+@pytest.mark.parametrize(
+    "input_name", ["Coventry City", "Coventry", "The Sky Blues", "CCFC"]
+)
+def test_coventry_city_normalization(input_name: str):
+    assert normalize_team_name(input_name) == "coventry city"
+
+
+@pytest.mark.parametrize(
+    "input_name", ["Hull City", "Hull", "The Tigers", "HCFC"]
+)
+def test_hull_city_normalization(input_name: str):
+    assert normalize_team_name(input_name) == "hull city"
+
+
+def test_extract_goal_info_handles_full_bracketed_scoreline():
+    info = extract_goal_info("Arsenal [1-0] Chelsea - Bukayo Saka 45'")
+    assert info is not None
+    assert info["team1"] == "arsenal"
+    assert info["team2"] == "chelsea"
+    assert info["score"] == "[1-0]"
+    assert info["minute"] == "45"
+    assert info["scorer"] == "Bukayo Saka"
+    assert generate_canonical_key(info, "epl") == "epl:arsenal_vs_chelsea_1-0_45"
+
+
+@pytest.mark.parametrize(
+    "title,expected_scorer",
+    [
+        (
+            "Nottingham Forest [1] - 0 Chelsea - Morgan Gibbs-White 65'",
+            "Morgan Gibbs-White",
+        ),
+        (
+            "Tottenham [1] - 0 Arsenal - Son Heung-min 34' (Great goal)",
+            "Son Heung-min",
+        ),
+    ],
+)
+def test_extract_goal_info_preserves_hyphenated_player_names(
+    title: str, expected_scorer: str
+):
+    info = extract_goal_info(title)
+    assert info is not None
+    assert info["scorer"] == expected_scorer

@@ -52,6 +52,15 @@ ESPN_COVERED_GOALS_FILE = os.path.join(DATA_DIR, "espn_covered_goals.pkl")
 
 # Goal fallback timing
 GOAL_FALLBACK_SECONDS = 30
+WEBHOOK_TIMEOUT = aiohttp.ClientTimeout(total=15)
+NON_KICKOFF_STATUSES = {
+    "STATUS_FULL_TIME",
+    "STATUS_FINAL_AET",
+    "STATUS_FINAL_PEN",
+    "STATUS_POSTPONED",
+    "STATUS_CANCELED",
+    "STATUS_ABANDONED",
+}
 
 
 def _daily_posted_key(date_str: str, competition: Competition) -> str:
@@ -139,7 +148,7 @@ class MatchNotificationService:
         }
 
         try:
-            async with aiohttp.ClientSession() as session:
+            async with aiohttp.ClientSession(timeout=WEBHOOK_TIMEOUT) as session:
                 async with session.post(
                     DISCORD_WEBHOOK_URL, json=webhook_data
                 ) as response:
@@ -162,8 +171,16 @@ class MatchNotificationService:
             if now_uk.hour == 7 and now_uk.minute >= 50:
                 await self._reset_streams_password()
 
+            self.cleanup_old_states()
+
             for competition in list_competitions():
-                matches = fetch_todays_matches(competition)
+                try:
+                    matches = await asyncio.to_thread(fetch_todays_matches, competition)
+                except Exception as e:
+                    espn_logger.error(
+                        f"Error fetching {competition.id} matches: {e}"
+                    )
+                    continue
                 espn_logger.info(
                     f"ESPN check ({competition.id}): found {len(matches)} matches"
                 )
@@ -247,7 +264,10 @@ class MatchNotificationService:
         try:
             if date_str.endswith("Z"):
                 date_str = date_str[:-1] + "+00:00"
-            return datetime.fromisoformat(date_str)
+            dt = datetime.fromisoformat(date_str)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt
         except Exception:
             return None
 
@@ -272,7 +292,7 @@ class MatchNotificationService:
                 continue
 
             status = match.get("status")
-            if now >= scheduled_time and status != "STATUS_FULL_TIME":
+            if now >= scheduled_time and status not in NON_KICKOFF_STATUSES:
                 time_key = scheduled_time.isoformat()
                 if time_key not in time_slots:
                     time_slots[time_key] = []
@@ -378,8 +398,8 @@ class MatchNotificationService:
         ):
             return
 
-        home_team = match.get("home_team", {})
-        away_team = match.get("away_team", {})
+        home_team = match.get("home_team") or {}
+        away_team = match.get("away_team") or {}
         home_name = home_team.get("name", "Unknown")
         away_name = away_team.get("name", "Unknown")
         home_score = home_team.get("score", "0")
@@ -443,8 +463,8 @@ class MatchNotificationService:
         _reddit_posted_goal can match across both sources.
         """
         try:
-            home_team = match.get("home_team", {})
-            away_team = match.get("away_team", {})
+            home_team = match.get("home_team") or {}
+            away_team = match.get("away_team") or {}
             home_name = normalize_team_name(home_team.get("name", ""))
             away_name = normalize_team_name(away_team.get("name", ""))
             scorer = normalize_player_name(goal.get("scorer", ""))
@@ -461,7 +481,7 @@ class MatchNotificationService:
             return None
 
     async def _process_pending_goals(self) -> None:
-        if not self.pending_goals:
+        if not getattr(self, "pending_goals", None):
             return
 
         now = datetime.now(timezone.utc)
@@ -589,8 +609,23 @@ class MatchNotificationService:
         if teams_key and base_minute:
             covered_key = f"{competition.id}:{teams_key}_{base_minute}"
             covered_goals = load_data(ESPN_COVERED_GOALS_FILE, {})
+            now = datetime.now(timezone.utc)
+            stale_keys = []
+            for key, entry in covered_goals.items():
+                ts = entry.get("timestamp") if isinstance(entry, dict) else None
+                if ts:
+                    try:
+                        entry_time = datetime.fromisoformat(ts)
+                        if entry_time.tzinfo is None:
+                            entry_time = entry_time.replace(tzinfo=timezone.utc)
+                        if (now - entry_time).total_seconds() > 24 * 3600:
+                            stale_keys.append(key)
+                    except (ValueError, TypeError):
+                        stale_keys.append(key)
+            for key in stale_keys:
+                del covered_goals[key]
             covered_goals[covered_key] = {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": now.isoformat(),
                 "scorer": scorer,
                 "score": f"{home_score}-{away_score}",
             }
@@ -636,7 +671,7 @@ class MatchNotificationService:
         }
 
         try:
-            async with aiohttp.ClientSession() as session:
+            async with aiohttp.ClientSession(timeout=WEBHOOK_TIMEOUT) as session:
                 async with session.post(
                     DISCORD_WEBHOOK_URL, json=webhook_data
                 ) as response:
@@ -672,6 +707,9 @@ class MatchNotificationService:
             espn_logger.debug(
                 f"Cleaned up {len(old_keys)} old daily_posted entries"
             )
+        old_pw_keys = [k for k in self.password_reset_today if k < today]
+        for key in old_pw_keys:
+            del self.password_reset_today[key]
 
 
 # Global service instance

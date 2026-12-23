@@ -10,6 +10,20 @@ from src.utils.logger import app_logger
 # Removed extract_base_domain and is_valid_domain as they were overlapping/confusing
 
 
+def _matches_base_domain(domain: str, base: str) -> bool:
+    """Check whether `base` is the registrable second-level label of `domain`."""
+    labels = domain.split(".")
+    if len(labels) < 2:
+        return False
+    if labels[-2] == base:
+        return True
+    return (
+        len(labels) >= 3
+        and labels[-2] in {"co", "com", "org", "net"}
+        and labels[-3] == base
+    )
+
+
 def get_domain_info(url: str) -> Optional[Dict[str, Optional[str]]]:
     """Parse URL, normalize domain, and check if it matches known video base domains.
 
@@ -43,14 +57,15 @@ def get_domain_info(url: str) -> Optional[Dict[str, Optional[str]]]:
             app_logger.debug(f"Could not extract domain from netloc: {url}")
             return None  # Cannot determine domain
 
-        # Remove 'www.' prefix if present
+        # Strip userinfo/port if present and remove 'www.' prefix
+        domain = domain.split("@")[-1].split(":")[0]
         if domain.startswith("www."):
             domain = domain[4:]
 
-        # Check if domain contains any of our base domains
+        # Check if domain matches any of our base domains
         matched_base = None
         for base in base_domains:
-            if base in domain:
+            if _matches_base_domain(domain, base):
                 matched_base = base
                 break  # Found the first match
 
@@ -76,13 +91,14 @@ def get_base_domain(url: str) -> str:
         parsed = urlparse(url)
         domain = parsed.netloc.lower()
 
-        # Remove 'www.' prefix if present
+        # Strip userinfo/port if present and remove 'www.' prefix
+        domain = domain.split("@")[-1].split(":")[0]
         if domain.startswith("www."):
             domain = domain[4:]
 
-        # Check if domain contains any of our base domains
+        # Check if domain matches any of our base domains
         for base_domain in base_domains:
-            if base_domain in domain:
+            if _matches_base_domain(domain, base_domain):
                 return domain
 
         # If no match found, return the full domain

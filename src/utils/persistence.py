@@ -1,7 +1,8 @@
 """Persistence utilities for storing and retrieving data."""
 
-import pickle
 import os
+import pickle
+import tempfile
 from datetime import datetime
 from typing import Dict, Any
 from src.utils.logger import app_logger
@@ -56,8 +57,16 @@ def save_data(data: Any, filename: str) -> None:
                     converted_data[k] = v
             data = converted_data
 
-        with open(filename, "wb") as f:
-            pickle.dump(data, f)
+        parent_dir = os.path.dirname(os.path.abspath(filename))
+        fd, tmp_path = tempfile.mkstemp(dir=parent_dir, prefix=".tmp_", suffix=".pkl")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                pickle.dump(data, f)
+            os.replace(tmp_path, filename)
+        except Exception:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
     except Exception as e:
         app_logger.error(f"Failed to save data to {filename}: {str(e)}")
 

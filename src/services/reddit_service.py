@@ -2,6 +2,7 @@
 
 import re
 from typing import Optional, Dict, Any, List, overload, Literal, Union
+from urllib.parse import urlparse
 
 import asyncpraw
 
@@ -382,16 +383,17 @@ async def extract_mp4_link(submission) -> Optional[str]:
         base_domain = get_base_domain(submission.url)
         app_logger.info(f"Base domain: {base_domain}")
 
-        # First check if submission URL is already an MP4
-        if submission.url.endswith(".mp4"):
+        # First check if submission URL is already an MP4 (ignoring query params)
+        if urlparse(submission.url).path.lower().endswith(".mp4"):
             app_logger.info("✓ Direct MP4 URL found")
             return submission.url
 
         # Check if it's a Reddit video
-        if hasattr(submission, "media") and submission.media:
-            if "reddit_video" in submission.media:
+        if hasattr(submission, "media") and isinstance(submission.media, dict):
+            reddit_video = submission.media.get("reddit_video")
+            if isinstance(reddit_video, dict) and reddit_video.get("fallback_url"):
                 app_logger.info("✓ Reddit video found")
-                url = submission.media["reddit_video"]["fallback_url"]
+                url = reddit_video["fallback_url"]
                 app_logger.info(f"Reddit video URL: {url}")
                 return url
 

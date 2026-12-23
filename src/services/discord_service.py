@@ -9,6 +9,8 @@ import aiohttp
 from src.config import DISCORD_WEBHOOK_URL, DISCORD_USERNAME, DISCORD_AVATAR_URL
 from src.utils.logger import webhook_logger
 
+WEBHOOK_TIMEOUT = aiohttp.ClientTimeout(total=15)
+
 
 def clean_text(text: str) -> str:
     """Clean text by removing unwanted unicode characters."""
@@ -30,6 +32,9 @@ async def post_to_discord(
 
     # Split content into title and URLs, handling extra newlines
     lines = [line.strip() for line in content.split("\n") if line.strip()]
+    if not lines:
+        webhook_logger.error("Cannot post empty content to Discord")
+        return False
     title = clean_text(lines[0].strip("*"))  # Remove markdown and clean text
     video_url = lines[1] if len(lines) > 1 else None
     reddit_url = lines[2] if len(lines) > 2 else None
@@ -72,7 +77,7 @@ async def post_to_discord(
 
     success = False
     async with (
-        aiohttp.ClientSession() as session
+        aiohttp.ClientSession(timeout=WEBHOOK_TIMEOUT) as session
     ):  # Use context manager to ensure session is closed
         try:
             async with session.post(DISCORD_WEBHOOK_URL, json=webhook_data) as response:
@@ -126,7 +131,7 @@ async def post_mp4_link(
 
     webhook_logger.info(f"Final webhook data: {webhook_data}")
 
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(timeout=WEBHOOK_TIMEOUT) as session:
         try:
             async with session.post(DISCORD_WEBHOOK_URL, json=webhook_data) as response:
                 if response.status == 429:

@@ -41,6 +41,7 @@ from src.services.match_notification_service import match_notification_service
 import os
 
 ESPN_COVERED_GOALS_FILE = os.path.join(DATA_DIR, "espn_covered_goals.pkl")
+ESPN_COVERED_WINDOW_HOURS = 12
 
 
 def check_espn_covered_goal(goal_info: dict, competition_id: str = EPL.id) -> bool:
@@ -67,6 +68,8 @@ def check_espn_covered_goal(goal_info: dict, competition_id: str = EPL.id) -> bo
         return False
 
     goal_total = total_goals(goal_info.get("score", ""))
+    now = datetime.now(timezone.utc)
+    max_age = timedelta(hours=ESPN_COVERED_WINDOW_HOURS)
 
     for covered_key, covered in covered_goals.items():
         parts = covered_key.rsplit("_", 1)
@@ -75,6 +78,16 @@ def check_espn_covered_goal(goal_info: dict, competition_id: str = EPL.id) -> bo
         covered_teams, covered_minute = parts
         if covered_teams != teams_key:
             continue
+        covered_ts = covered.get("timestamp")
+        if covered_ts:
+            try:
+                covered_time = datetime.fromisoformat(covered_ts)
+                if covered_time.tzinfo is None:
+                    covered_time = covered_time.replace(tzinfo=timezone.utc)
+                if now - covered_time > max_age:
+                    continue
+            except (ValueError, TypeError):
+                continue
         if (
             goal_total is not None
             and total_goals(covered.get("score", "")) == goal_total
@@ -354,8 +367,8 @@ async def process_submission(submission, ignore_duplicates: bool = False) -> boo
 
         original_url = submission.url
 
-        # Pre-mark in posted_scores so the ESPN fallback won't duplicate this
-        # goal while we're waiting out POST_DELAY_SECONDS.
+        # Pre-mark in posted_scores and posted_urls so neither the ESPN fallback
+        # nor concurrent checks duplicate this goal while waiting out POST_DELAY_SECONDS.
         score_key = canonical_key or title
         posted_scores[score_key] = {
             "timestamp": current_time.isoformat(),
@@ -364,6 +377,8 @@ async def process_submission(submission, ignore_duplicates: bool = False) -> boo
             "original_title": title,
         }
         save_data(posted_scores, POSTED_SCORES_FILE)
+        posted_urls.add(url)
+        save_data(posted_urls, POSTED_URLS_FILE)
         if canonical_key:
             app_logger.info(f"Stored score with key '{canonical_key}'")
         else:
@@ -384,9 +399,6 @@ async def process_submission(submission, ignore_duplicates: bool = False) -> boo
                 app_logger.info(f"Posted MP4 for ESPN-covered goal: {mp4_url}")
             else:
                 app_logger.warning("Could not extract MP4 for ESPN-covered goal")
-            # Mark as processed
-            posted_urls.add(url)
-            save_data(posted_urls, POSTED_URLS_FILE)
             return True
 
         # Normal flow: Post full embed + MP4
@@ -405,11 +417,6 @@ async def process_submission(submission, ignore_duplicates: bool = False) -> boo
             app_logger.info(
                 f"Skipping MP4 post - {'No MP4 URL found' if not mp4_url else 'Same as original URL'}"
             )
-
-        # Mark URL as processed (still useful for quick check of exact URLs)
-        posted_urls.add(url)
-        save_data(posted_urls, POSTED_URLS_FILE)
-        # save_data(posted_scores, POSTED_SCORES_FILE) # No longer needed here, saved above
 
         return True
 
@@ -474,43 +481,45 @@ async def periodic_check():
     app_logger.info("Starting periodic check...")
 
     reddit_client = None  # Initialize client variable
-    while True:
-        try:
-            # Create a new Reddit client if one doesn't exist or to refresh it periodically (e.g., after an error)
-            if reddit_client is None:
-                app_logger.info("Creating new Reddit client for periodic check.")
-                reddit_client = await create_reddit_client()
+    try:
+        while True:
+            try:
+                # Create a new Reddit client if one doesn't exist or to refresh it periodically (e.g., after an error)
+                if reddit_client is None:
+                    app_logger.info("Creating new Reddit client for periodic check.")
+                    reddit_client = await create_reddit_client()
 
-            # Perform cleanup of old scores periodically
-            if cleanup_old_scores(posted_scores):
-                save_data(posted_scores, POSTED_SCORES_FILE)  # Save if cleanup occurred
+                # Perform cleanup of old scores periodically
+                if cleanup_old_scores(posted_scores):
+                    save_data(posted_scores, POSTED_SCORES_FILE)  # Save if cleanup occurred
 
-            await check_new_posts(reddit_client, None)  # Pass the client
+                await check_new_posts(reddit_client, None)  # Pass the client
 
-            # Check for match notifications (daily schedule, kick-offs, final scores)
-            await match_notification_service.check_and_notify()
+                # Check for match notifications (daily schedule, kick-offs, final scores)
+                await match_notification_service.check_and_notify()
 
-            # Sleep for 10 seconds between checks (ESPN needs faster polling for goal detection)
-            await asyncio.sleep(10)
+                # Sleep for 10 seconds between checks (ESPN needs faster polling for goal detection)
+                await asyncio.sleep(10)
 
-        except asyncpraw.exceptions.RedditAPIException as e:
-            app_logger.error(
-                f"Reddit API Exception in periodic check: {str(e)}. Attempting to recreate client on next cycle."
-            )
-            if reddit_client:
-                await reddit_client.close()  # Close the potentially problematic client
-            reddit_client = None  # Signal to recreate client
-            await asyncio.sleep(60)  # Longer sleep on API errors
-        except Exception as e:
-            app_logger.error(f"Error in periodic check: {str(e)}", exc_info=True)
-            if reddit_client:
-                await (
-                    reddit_client.close()
-                )  # Ensure client is closed on other errors too
-            reddit_client = None  # Signal to recreate client
-            await asyncio.sleep(60)
-        # No finally block needed here for reddit_client.close() as we want to reuse it,
-        # and close it specifically on errors that might require a new client.
+            except asyncpraw.exceptions.RedditAPIException as e:
+                app_logger.error(
+                    f"Reddit API Exception in periodic check: {str(e)}. Attempting to recreate client on next cycle."
+                )
+                if reddit_client:
+                    await reddit_client.close()  # Close the potentially problematic client
+                reddit_client = None  # Signal to recreate client
+                await asyncio.sleep(60)  # Longer sleep on API errors
+            except Exception as e:
+                app_logger.error(f"Error in periodic check: {str(e)}", exc_info=True)
+                if reddit_client:
+                    await (
+                        reddit_client.close()
+                    )  # Ensure client is closed on other errors too
+                reddit_client = None  # Signal to recreate client
+                await asyncio.sleep(60)
+    finally:
+        if reddit_client:
+            await reddit_client.close()
 
 
 async def test_past_hours(hours: int = 2) -> None:
@@ -519,6 +528,7 @@ async def test_past_hours(hours: int = 2) -> None:
     Args:
         hours (int): Number of hours to look back
     """
+    reddit = None
     try:
         app_logger.info(f"Testing posts from the past {hours} hours...")
 
@@ -554,7 +564,8 @@ async def test_past_hours(hours: int = 2) -> None:
     except Exception as e:
         app_logger.error(f"Error in test: {str(e)}")
     finally:
-        await reddit.close()  # Close the Reddit client session
+        if reddit:
+            await reddit.close()  # Close the Reddit client session
 
 
 async def test_specific_threads(
@@ -569,30 +580,31 @@ async def test_specific_threads(
     """
     app_logger.info(f"Testing {len(thread_ids)} specific threads...")
     reddit = await create_reddit_client()
+    try:
+        for thread_id in thread_ids:
+            try:
+                submission = await reddit.submission(thread_id)
+                title = submission.title
+                app_logger.info(f"\nProcessing thread: {title}")
+                app_logger.info(f"URL: {submission.url}")
 
-    for thread_id in thread_ids:
-        try:
-            submission = await reddit.submission(thread_id)
-            title = submission.title
-            app_logger.info(f"\nProcessing thread: {title}")
-            app_logger.info(f"URL: {submission.url}")
+                was_posted = False
+                if ignore_posted:
+                    # Temporarily remove URL from posted_urls if it exists
+                    was_posted = submission.url in posted_urls
+                    if was_posted:
+                        posted_urls.remove(submission.url)
 
-            if ignore_posted:
-                # Temporarily remove URL from posted_urls if it exists
-                was_posted = submission.url in posted_urls
-                if was_posted:
-                    posted_urls.remove(submission.url)
+                await process_submission(submission, ignore_duplicates)
 
-            await process_submission(submission, ignore_duplicates)
+                if ignore_posted and was_posted:
+                    # Restore URL to posted_urls if it was there before
+                    posted_urls.add(submission.url)
 
-            if ignore_posted and was_posted:
-                # Restore URL to posted_urls if it was there before
-                posted_urls.add(submission.url)
-
-        except Exception as e:
-            app_logger.error(f"Error processing thread {thread_id}: {str(e)}")
-
-    await reddit.close()  # Close the Reddit client session
+            except Exception as e:
+                app_logger.error(f"Error processing thread {thread_id}: {str(e)}")
+    finally:
+        await reddit.close()  # Close the Reddit client session
     app_logger.info("Test complete. Processed {} threads.".format(len(thread_ids)))
 
 

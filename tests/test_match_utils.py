@@ -79,3 +79,16 @@ def test_map_espn_team_to_config_returns_none_for_unknown_team():
 @pytest.mark.parametrize("bad_input", [None, ""])
 def test_map_espn_team_to_config_returns_none_for_empty_input(bad_input):
     assert map_espn_team_to_config(bad_input) is None
+
+
+def test_all_epl_teams_and_aliases_map_to_themselves():
+    from src.config.teams import premier_league_teams
+
+    for team_key, team_data in premier_league_teams.items():
+        mapped = map_espn_team_to_config(team_key)
+        assert mapped is not None and mapped["name"] == team_key
+        for alias in team_data.get("aliases", []):
+            mapped_alias = map_espn_team_to_config(alias)
+            assert mapped_alias is not None and mapped_alias["name"] == team_key, (
+                f"Alias {alias!r} mapped to {mapped_alias['name'] if mapped_alias else None!r} instead of {team_key!r}"
+            )

@@ -125,3 +125,47 @@ def test_check_espn_covered_goal_matches_on_goal_count_despite_minute_drift(monk
         "score": "2-[3]",
     }
     assert check_espn_covered_goal(goal_info, competition_id="EPL") is True
+
+
+def test_check_espn_covered_goal_ignores_stale_previous_fixture_entries(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import src.main as main
+
+    old_ts = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    covered = {
+        "epl:arsenal_vs_chelsea_23": {
+            "timestamp": old_ts,
+            "scorer": "Saka",
+            "score": "1-0",
+        }
+    }
+    monkeypatch.setattr(main, "load_data", lambda *args, **kwargs: covered)
+    goal_info = {
+        "team1": "chelsea",
+        "team2": "arsenal",
+        "minute": "23",
+        "score": "0-[1]",
+    }
+    assert check_espn_covered_goal(goal_info, competition_id="epl") is False
+
+
+def test_check_espn_covered_goal_matches_recent_timestamped_entry(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import src.main as main
+
+    recent_ts = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    covered = {
+        "epl:arsenal_vs_chelsea_23": {
+            "timestamp": recent_ts,
+            "scorer": "Saka",
+            "score": "1-0",
+        }
+    }
+    monkeypatch.setattr(main, "load_data", lambda *args, **kwargs: covered)
+    goal_info = {
+        "team1": "chelsea",
+        "team2": "arsenal",
+        "minute": "24",
+        "score": "0-[1]",
+    }
+    assert check_espn_covered_goal(goal_info, competition_id="epl") is True

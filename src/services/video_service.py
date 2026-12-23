@@ -1,13 +1,14 @@
 """Service for extracting video links from various sources."""
 
 import asyncio
-import re
 from typing import Optional
+from urllib.parse import urljoin, urlparse
 
 import aiohttp
 from bs4 import BeautifulSoup
 
 from src.utils.logger import app_logger
+from src.utils.url_utils import get_domain_info
 
 # Hosts CDNs redirect to when a file's been pulled for abuse/DMCA - the
 # response still looks like a normal 200 video/mp4, just with a placeholder
@@ -99,6 +100,13 @@ class VideoExtractor:
             )
             return False
 
+    def _extract_video_id(self, url: str, marker: Optional[str] = None) -> str:
+        """Extract video ID from URL path, ignoring query strings, fragments, and trailing slashes."""
+        path = urlparse(url).path.rstrip("/")
+        if marker and marker in path:
+            return path.split(marker)[-1].strip("/")
+        return path.split("/")[-1] if path else ""
+
     async def extract_from_streamff(
         self, session: aiohttp.ClientSession, url: str
     ) -> Optional[str]:
@@ -107,20 +115,21 @@ class VideoExtractor:
             app_logger.info(f"Extracting from streamff URL: {url}")
 
             # Extract video ID from URL
-            video_id = url.split("/v/")[-1] if "/v/" in url else url.split("/")[-1]
+            video_id = self._extract_video_id(url, marker="/v/")
             app_logger.info(f"Extracted video ID: {video_id}")
 
             # Try multiple CDN URLs (new CDN first, then old as fallback)
-            cdn_urls = [
-                f"https://cdn.streamff.one/{video_id}.mp4",
-                f"https://ffedge.streamff.com/uploads/{video_id}.mp4",
-            ]
+            if video_id:
+                cdn_urls = [
+                    f"https://cdn.streamff.one/{video_id}.mp4",
+                    f"https://ffedge.streamff.com/uploads/{video_id}.mp4",
+                ]
 
-            for mp4_url in cdn_urls:
-                app_logger.info(f"Trying MP4 URL: {mp4_url}")
-                if await self.validate_mp4_url(session, mp4_url):
-                    app_logger.info(f"Found valid MP4 URL: {mp4_url}")
-                    return mp4_url
+                for mp4_url in cdn_urls:
+                    app_logger.info(f"Trying MP4 URL: {mp4_url}")
+                    if await self.validate_mp4_url(session, mp4_url):
+                        app_logger.info(f"Found valid MP4 URL: {mp4_url}")
+                        return mp4_url
 
             # Fallback to page parsing
             app_logger.info("Direct CDN URLs failed, trying page parsing")
@@ -136,17 +145,21 @@ class VideoExtractor:
         """Extract MP4 URL from streamin sites."""
         try:
             # Extract video ID from URL
-            video_id = url.split("/")[-1]
+            video_id = self._extract_video_id(url)
 
             # Try different domain variations for MP4
-            domains = ["https://streamin.fun/uploads/", "https://streamin.me/uploads/"]
+            if video_id:
+                domains = [
+                    "https://streamin.fun/uploads/",
+                    "https://streamin.me/uploads/",
+                ]
 
-            for domain in domains:
-                mp4_url = f"{domain}{video_id}.mp4"
-                app_logger.info(f"Trying MP4 URL: {mp4_url}")
+                for domain in domains:
+                    mp4_url = f"{domain}{video_id}.mp4"
+                    app_logger.info(f"Trying MP4 URL: {mp4_url}")
 
-                if await self.validate_mp4_url(session, mp4_url):
-                    return mp4_url
+                    if await self.validate_mp4_url(session, mp4_url):
+                        return mp4_url
 
             # If direct URLs don't work, try page parsing
             return await self._extract_from_page(session, url)
@@ -182,8 +195,9 @@ class VideoExtractor:
                     # Try meta tags first
                     for prop in ["og:video:secure_url", "og:video"]:
                         meta = soup.find("meta", {"property": prop})
-                        if meta and meta.get("content"):
-                            mp4_url = meta["content"]
+                        raw_content = meta.get("content") if meta else None
+                        if isinstance(raw_content, str) and raw_content:
+                            mp4_url = urljoin(url, raw_content)
                             app_logger.info(f"Found MP4 URL in {prop}: {mp4_url}")
                             if await self.validate_mp4_url(session, mp4_url):
                                 return mp4_url
@@ -193,8 +207,9 @@ class VideoExtractor:
                     selectors = ["body > main > div > video > source", "video > source"]
                     for selector in selectors:
                         source = soup.select_one(selector)
-                        if source and source.get("src"):
-                            src = source["src"]
+                        raw_src = source.get("src") if source else None
+                        if isinstance(raw_src, str) and raw_src:
+                            src = urljoin(url, raw_src)
                             if await self.validate_mp4_url(session, src):
                                 return src
 
@@ -209,7 +224,10 @@ class VideoExtractor:
     ) -> Optional[str]:
         """Extract MP4 URL from dubz sites."""
         try:
-            video_id = url.split("/")[-1]
+            video_id = self._extract_video_id(url)
+            if not video_id:
+                app_logger.warning("No video ID found for dubz URL")
+                return None
             mp4_url = f"https://cdn.squeelab.com/guest/videos/{video_id}.mp4"
             if await self.validate_mp4_url(session, mp4_url):
                 return mp4_url
@@ -290,10 +308,11 @@ class VideoExtractor:
                     "streamable": self.extract_from_streamable,
                 }
 
-                for domain, extractor in extractors.items():
-                    if re.search(rf"https://[^/]*{domain}\.\w+", url, re.IGNORECASE):
-                        app_logger.info(f"Using {domain} extractor for: {url}")
-                        return await extractor(session, url)
+                domain_info = get_domain_info(url)
+                matched_base = domain_info.get("matched_base") if domain_info else None
+                if matched_base and matched_base in extractors:
+                    app_logger.info(f"Using {matched_base} extractor for: {url}")
+                    return await extractors[matched_base](session, url)
 
                 app_logger.warning(f"No extractor found for URL: {url}")
                 return None

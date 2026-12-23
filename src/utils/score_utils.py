@@ -82,17 +82,19 @@ def normalize_team_name(team_name: str) -> str:
             "manchester utd",
             "mufc",
         ],
-        "manchester city": ["man city", "mcfc"],
+        "manchester city": ["man city", "man c", "mcfc"],
         "tottenham": ["spurs", "thfc", "tottenham hotspur", "hotspur"],
         "wolverhampton wanderers": ["wolves", "wwfc", "wanderers"],
-        "brighton & hove albion": ["brighton", "brighton and hove", "bha"],
-        "crystal palace": ["palace", "cpfc"],
+        "brighton & hove albion": ["brighton", "brighton and hove", "seagulls", "bha"],
+        "crystal palace": ["palace", "eagles", "cpfc"],
+        "coventry city": ["coventry", "sky blues", "ccfc"],
         "aston villa": ["villa", "avfc"],
-        "newcastle united": ["newcastle", "nufc", "newcastle utd"],
+        "newcastle united": ["newcastle", "nufc", "newcastle utd", "magpies"],
         "west ham united": ["west ham", "hammers", "whufc"],
         "liverpool": ["reds", "lfc"],
         "chelsea": ["blues", "cfc"],
         "burnley": ["clarets", "bfc"],
+        "hull city": ["hull", "tigers", "hcfc"],
         "leeds united": ["leeds", "leeds utd", "whites", "lufc"],
         "sunderland": ["black cats", "safc"],
         "nottingham forest": [
@@ -106,7 +108,7 @@ def normalize_team_name(team_name: str) -> str:
         "brentford": ["bees"],
         "fulham": ["cottagers", "ffc"],
         "everton": ["toffees", "efc"],
-        "ipswich town": ["ipswich", "itfc"],
+        "ipswich town": ["ipswich", "tractor boys", "itfc"],
     }
 
     # Try to match team name with known variations first
@@ -149,7 +151,8 @@ def extract_goal_info(title: str) -> Optional[Dict[str, Optional[str]]]:
 
         # Extract score pattern and minute (bracketed forms first, then plain scoreline)
         score_match = re.search(
-            r"(\d+\s*-\s*\[\d+\]|\[\d+\]\s*-\s*\d+|\d+\s*-\s*\d+)", title
+            r"(\d+\s*-\s*\[\d+\]|\[\d+\]\s*-\s*\d+|\[\d+\s*-\s*\d+\]|\d+\s*-\s*\d+)",
+            title,
         )
         # Handle injury time minutes (e.g., 90+2)
         minute_match = re.search(r"(\d+(?:\+\d+)?)\s*\'", title)
@@ -157,22 +160,19 @@ def extract_goal_info(title: str) -> Optional[Dict[str, Optional[str]]]:
         if not score_match or not minute_match:
             return None
 
-        # Extract scorer's name - usually before the minute
-        name_match = re.search(r"-\s*([^-]+?)\s*\d+(?:\+\d+)?\s*\'", title)
-
-        # Extract team names - more flexible pattern that handles variations better
-        score_pattern = score_match.group(1)
-        title_parts = title.split(score_pattern)
-        if len(title_parts) != 2:
-            return None
-
         # First part is team1, second part has team2 followed by scorer
-        team1 = title_parts[0].strip()
-        team2_match = re.match(r"\s*([^-]+?)\s*-", title_parts[1])
+        team1 = title[: score_match.start()].strip()
+        after_score = title[score_match.end() :]
+        team2_match = re.match(r"\s*([^-]+?)\s*-\s*(.+)", after_score)
         if not team2_match:
             return None
 
         team2 = team2_match.group(1).strip()
+        remainder = team2_match.group(2)
+
+        # Extract scorer's name from text after the separator (preserves hyphenated names)
+        name_match = re.search(r"^(.*?)\s*\d+(?:\+\d+)?\s*\'", remainder)
+        scorer = name_match.group(1).strip() if name_match else None
 
         # Normalize team names
         team1_norm = normalize_team_name(team1)
@@ -181,7 +181,7 @@ def extract_goal_info(title: str) -> Optional[Dict[str, Optional[str]]]:
         return {
             "score": score_match.group(1).replace(" ", ""),
             "minute": minute_match.group(1),
-            "scorer": name_match.group(1).strip() if name_match else None,
+            "scorer": scorer or None,
             "team1": team1_norm,
             "team2": team2_norm,
         }
